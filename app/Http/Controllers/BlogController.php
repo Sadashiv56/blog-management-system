@@ -29,7 +29,7 @@ class BlogController extends Controller
                 'user_id' => Auth::id(),
             ]);
 
-           
+
             return response()->json([
                 'success' => true,
                 'message' => 'Blog created successfully.',
@@ -47,9 +47,11 @@ class BlogController extends Controller
     public function index(Request $request)
     {
         try {
+            $userId = Auth::id(); // logged-in user
+
             $query = Blog::query();
 
-            
+            // Sorting
             if ($request->has('sort')) {
                 if ($request->sort === 'most_liked') {
                     $query->withCount('likes')->orderBy('likes_count', 'desc');
@@ -58,23 +60,29 @@ class BlogController extends Controller
                 }
             }
 
-            
+            // Search
             if ($request->has('search')) {
                 $query->where(function ($q) use ($request) {
                     $q->where('title', 'like', '%' . $request->search . '%')
-                      ->orWhere('description', 'like', '%' . $request->search . '%');
+                    ->orWhere('description', 'like', '%' . $request->search . '%');
                 });
             }
 
-            $blogs = $query->with(['user', 'likes.user'])->paginate(10);
-
+            // Eager load user + only likes of current user (1 query)
+            $blogs = $query->with([
+                'user',
+                'likes' => function ($q) use ($userId) {
+                    $q->where('user_id', $userId);
+                }
+            ])->paginate(10);
 
             return response()->json([
                 'success' => true,
                 'message' => 'Blog list fetched successfully.',
                 'data' => new BlogCollection($blogs)
             ]);
-        } catch (Exception $e) {
+
+        } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to fetch blogs.',
@@ -82,6 +90,7 @@ class BlogController extends Controller
             ], 500);
         }
     }
+
 
     public function edit(Request $request, $id)
     {
@@ -126,7 +135,7 @@ class BlogController extends Controller
             return response()->json([
                 'success' => true,
                 'message' => 'Blog deleted successfully.'
-            ], 200); 
+            ], 200);
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
@@ -139,30 +148,38 @@ class BlogController extends Controller
      public function toggleLike($id)
     {
         try {
-            $blog = Blog::findOrFail($id);
             $userId = Auth::id();
-
+            $blog = Blog::findOrFail($id);
             $like = $blog->likes()->where('user_id', $userId)->first();
 
             if ($like) {
+                // Unlike
                 $like->delete();
+                $isLiked = false;
                 $message = 'Blog unliked successfully.';
-                $liked = false;
             } else {
-                $blog->likes()->create(['user_id' => $userId]);
+                // Like
+                $blog->likes()->create([
+                    'user_id' => $userId
+                ]);
+                $isLiked = true;
                 $message = 'Blog liked successfully.';
-                $liked = true;
             }
 
-            
-            $blog->load(['user', 'likes.user']);
+            $blog->load(['user', 'likes' => function($q) use ($userId) {
+                $q->where('user_id', $userId);
+            }]);
+
+            // Append dynamic `is_liked` attribute
+            $blogResource = new BlogResource($blog);
+            $blogResource->additional(['is_liked' => $isLiked]);
 
             return response()->json([
                 'success' => true,
-                'liked' => $liked,
                 'message' => $message,
-                'data' => new BlogResource($blog)
+                'data' => $blogResource,
             ]);
+
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
@@ -171,4 +188,5 @@ class BlogController extends Controller
             ], 500);
         }
     }
+
 }

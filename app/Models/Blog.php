@@ -23,10 +23,12 @@ class Blog extends Model
     }
     public function isLikedByUser($userId)
     {
-        return $this->likes()->where('user_id', $userId)->exists();
+        return $this->likes->where('user_id', $userId)->isNotEmpty();
     }
-     public function likes()
-     {
+
+    public function likes()
+    {
         return $this->morphMany(Like::class, 'likeable');
-     }
+    }
+
 }

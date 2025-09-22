@@ -51,7 +51,7 @@ class BlogController extends Controller
 
             $query = Blog::query();
 
-            // Sorting
+
             if ($request->has('sort')) {
                 if ($request->sort === 'most_liked') {
                     $query->withCount('likes')->orderBy('likes_count', 'desc');
@@ -60,29 +60,28 @@ class BlogController extends Controller
                 }
             }
 
-            // Search
+
             if ($request->has('search')) {
                 $query->where(function ($q) use ($request) {
                     $q->where('title', 'like', '%' . $request->search . '%')
-                    ->orWhere('description', 'like', '%' . $request->search . '%');
+                      ->orWhere('description', 'like', '%' . $request->search . '%');
                 });
             }
 
-            // Eager load user + only likes of current user (1 query)
-            $blogs = $query->with([
-                'user',
-                'likes' => function ($q) use ($userId) {
-                    $q->where('user_id', $userId);
-                }
-            ])->paginate(10);
+
+            // Add a dynamic "is_liked" column using subquery
+            $query->withExists(['likes as is_liked' => function ($q) use ($userId) {
+                $q->where('user_id', $userId);
+            }]);
+
+            $blogs = $query->with('user')->paginate(10);
 
             return response()->json([
                 'success' => true,
                 'message' => 'Blog list fetched successfully.',
                 'data' => new BlogCollection($blogs)
             ]);
-
-        } catch (\Exception $e) {
+        } catch (Exception $e) {
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to fetch blogs.',
@@ -90,7 +89,6 @@ class BlogController extends Controller
             ], 500);
         }
     }
-
 
     public function edit(Request $request, $id)
     {
@@ -148,38 +146,30 @@ class BlogController extends Controller
      public function toggleLike($id)
     {
         try {
-            $userId = Auth::id();
             $blog = Blog::findOrFail($id);
+            $userId = Auth::id();
+
             $like = $blog->likes()->where('user_id', $userId)->first();
 
             if ($like) {
-                // Unlike
                 $like->delete();
-                $isLiked = false;
                 $message = 'Blog unliked successfully.';
+                $liked = false;
             } else {
-                // Like
-                $blog->likes()->create([
-                    'user_id' => $userId
-                ]);
-                $isLiked = true;
+                $blog->likes()->create(['user_id' => $userId]);
                 $message = 'Blog liked successfully.';
+                $liked = true;
             }
 
-            $blog->load(['user', 'likes' => function($q) use ($userId) {
-                $q->where('user_id', $userId);
-            }]);
 
-            // Append dynamic `is_liked` attribute
-            $blogResource = new BlogResource($blog);
-            $blogResource->additional(['is_liked' => $isLiked]);
+            $blog->load(['user', 'likes.user']);
 
             return response()->json([
                 'success' => true,
+                'liked' => $liked,
                 'message' => $message,
-                'data' => $blogResource,
+                'data' => new BlogResource($blog)
             ]);
-
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
@@ -188,5 +178,4 @@ class BlogController extends Controller
             ], 500);
         }
     }
-
 }

@@ -22,7 +22,7 @@ class BlogResource extends JsonResource
                 'name' => $this->user?->name,
                 'email' => $this->user?->email,
             ],
-            'liked_by_user' => $this->isLikedByUser($request->user()?->id),
+            'is_liked' => (bool) $this->is_liked,
             'likes_count' => $this->likes->count(),
             'liked_users' => $this->likes->map(fn($like) => $like->user)->filter()->values(),
             'created_at' => $this->created_at,

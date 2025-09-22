@@ -143,30 +143,36 @@ class BlogController extends Controller
         }
     }
 
-     public function toggleLike($id)
+    public function toggleLike($id)
     {
         try {
-            $blog = Blog::findOrFail($id);
             $userId = Auth::id();
 
+            $blog = Blog::findOrFail($id);
+
+            // Toggle like
             $like = $blog->likes()->where('user_id', $userId)->first();
 
             if ($like) {
                 $like->delete();
                 $message = 'Blog unliked successfully.';
-                $liked = false;
             } else {
                 $blog->likes()->create(['user_id' => $userId]);
                 $message = 'Blog liked successfully.';
-                $liked = true;
             }
 
-
-            $blog->load(['user', 'likes.user']);
+            // Reload blog with dynamic is_liked + likes_count + user
+            $blog = Blog::with([
+                    'user',
+                ])
+                ->withCount('likes') // for likes_count
+                ->withExists(['likes as is_liked' => function ($q) use ($userId) {
+                    $q->where('user_id', $userId);
+                }])
+                ->findOrFail($id);
 
             return response()->json([
                 'success' => true,
-                'liked' => $liked,
                 'message' => $message,
                 'data' => new BlogResource($blog)
             ]);
@@ -178,4 +184,5 @@ class BlogController extends Controller
             ], 500);
         }
     }
+
 }
